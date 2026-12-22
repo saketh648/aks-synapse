@@ -18,4 +18,4 @@ COPY diagnostic/ ./diagnostic/
 
 EXPOSE 8501
 RUN chmod +x entrypoint.sh
-CMD ["./entrypoint.sh"]
+CMD ["./entrypoint.sh", "app.py"]
