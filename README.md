@@ -1,3 +1,5 @@
+> Current version: custom entra_auth.py flow with redirect URI at app root `/`, because the AKS container filesystem is read-only with no writable volume, so native st.login() cannot write .streamlit/secrets.toml. Keep /oauth2callback registered too if switching back later.
+
 # AKS Synapse Reader
 
 Streamlit application on AKS: employees sign in with Entra ID (approved

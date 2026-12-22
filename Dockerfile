@@ -13,9 +13,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py entrypoint.sh ./
+COPY app.py entra_auth.py ./
 COPY diagnostic/ ./diagnostic/
 
 EXPOSE 8501
-RUN chmod +x entrypoint.sh
-CMD ["./entrypoint.sh", "app.py"]
+CMD ["python", "-m", "streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]

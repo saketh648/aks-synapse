@@ -12,12 +12,9 @@ env:
         name: <your-secret-name>
         key: client-secret
   - name: OIDC_REDIRECT_URI
-    value: https://<app-host>/oauth2callback
-  - name: COOKIE_SECRET
-    valueFrom:
-      secretKeyRef:
-        name: <your-secret-name>
-        key: cookie-secret
+    value: https://<app-host>/
+  - name: APP_URL
+    value: https://<app-host>
   - name: ALLOWED_GROUP_IDS
     value: <group-object-id>,<group-object-id>
   - name: SYNAPSE_SERVER

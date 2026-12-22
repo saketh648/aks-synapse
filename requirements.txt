@@ -1,3 +1,5 @@
-streamlit[auth]
+streamlit
 pyodbc
 azure-identity
+requests
+PyJWT[crypto]
