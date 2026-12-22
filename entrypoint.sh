@@ -34,4 +34,4 @@ lines = [
 with open(".streamlit/secrets.toml", "w", encoding="utf-8") as f:
     f.write("\n".join(lines))
 PYEOF
-exec streamlit run app.py --server.port=8501 --server.address=0.0.0.0
+exec streamlit run "${1:-app.py}" --server.port=8501 --server.address=0.0.0.0
