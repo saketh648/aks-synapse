@@ -1,0 +1,47 @@
+# Example deployment values fragments. Replace placeholders at work.
+# Client secret must come from a Kubernetes secret / Key Vault CSI.
+
+env:
+  - name: OIDC_TENANT_ID
+    value: <tenant-id>
+  - name: OIDC_CLIENT_ID
+    value: <app-registration-client-id>
+  - name: OIDC_CLIENT_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: <your-secret-name>
+        key: client-secret
+  - name: OIDC_REDIRECT_URI
+    value: https://<app-host>/oauth2callback
+  - name: APP_URL
+    value: https://<app-host>
+  - name: ALLOWED_GROUP_IDS
+    value: <group-object-id>,<group-object-id>
+  - name: SYNAPSE_SERVER
+    value: <workspace>.sql.azuresynapse.net
+  - name: SYNAPSE_DATABASE
+    value: <dedicated-sql-pool-name>
+  - name: SYNAPSE_TABLE
+    value: <schema>.<table>
+
+servicePort: 8501
+
+egressRules:
+  exists: true
+  hosts:
+    - name: login.microsoftonline.com
+      port: 443
+      protocol: https
+      resolution: NONE
+      mTLS: false
+    # Synapse SQL is TDS over TCP, not HTTPS. Without this entry the
+    # sidecar/NetworkPolicy can accept the socket then reset the
+    # ODBC handshake (08001 error 26) before login.
+    - name: <workspace>.sql.azuresynapse.net
+      port: 1433
+      protocol: tcp
+      resolution: NONE
+      mTLS: false
+
+networkPolicy:
+  enabled: true
