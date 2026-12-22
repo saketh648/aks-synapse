@@ -150,35 +150,49 @@ NetworkPolicy is enabled; the platform must support TCP egress or allow
 NetworkPolicy egress to the private endpoint IP `/32` on port 1433 plus
 the exclusion.
 
-## Entra ID login for the Streamlit UI
+## Entra ID login for the Streamlit UI (native st.login)
 
-`entra_auth.py` gates the UI with Entra ID OIDC authorization-code flow:
-only members of approved groups (`ALLOWED_GROUP_IDS`, group object IDs)
-reach the data, the employee name is displayed, and logout returns to the
-app. `synapse_reader_app.py` combines it with the UMI Synapse read; the
-employee identity never queries Synapse directly.
+`app.py` uses Streamlit native `st.login()` with the existing Entra app
+registration. The registered redirect URI ends in `/oauth2callback`,
+which Streamlit's own handler processes: it exchanges the code, sets the
+identity cookie, and redirects to the homepage logged in. Do NOT use a
+custom OIDC module reading `?code=` in the app page with this redirect
+URI — Streamlit intercepts `/oauth2callback` first and drops the code,
+so the custom flow loops back to the sign-in screen.
 
-App registration checklist:
+- Only approved group members reach data: Enterprise applications ->
+  Users and groups assignment gates sign-in itself (non-members get
+  AADSTS50105). When the ID token carries a `groups` claim,
+  `ALLOWED_GROUP_IDS` (group object IDs) is also enforced in `app.py`.
+- Employee name from `st.user.name`; sign out via `st.logout()`.
+- Synapse query still runs as pod UMI; employee identity never queries
+  Synapse directly.
 
+App registration (no change needed):
+- Application URL `https://<app-host>`
 - Web redirect URI exactly `https://<app-host>/oauth2callback`
-- ID tokens enabled; groups claim configured in Token configuration
-- Post-logout redirect URI = app URL
-- Client secret in Kubernetes secret / Key Vault CSI, never in git/values
-- Egress allowlist must include `login.microsoftonline.com:443` https
+- Groups claim: prefer **Groups assigned to the application**. With
+  All/Security groups, users in >200 groups get no `groups` claim
+  (overage); assignment gating still applies either way.
+- Client secret in Kubernetes secret / Key Vault CSI, never git/values
+- Egress allowlist includes `login.microsoftonline.com:443` https
 
-Environment variables: `OIDC_TENANT_ID`, `OIDC_CLIENT_ID`,
-`OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `APP_URL`,
-`ALLOWED_GROUP_IDS`, plus `SYNAPSE_SERVER`, `SYNAPSE_DATABASE`,
-`SYNAPSE_TABLE`. Packages in `requirements.txt`; ODBC Driver 18 must be
-in the container image.
+Deployment:
+- `requirements.txt` uses `streamlit[auth]`
+- `entrypoint.sh` generates `.streamlit/secrets.toml` at startup from
+  env vars; never commit secrets.toml
+- Env: `OIDC_TENANT_ID`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
+  `OIDC_REDIRECT_URI=https://<app-host>/oauth2callback`,
+  `COOKIE_SECRET` (long random, identical across replicas),
+  `ALLOWED_GROUP_IDS`, `SYNAPSE_SERVER`, `SYNAPSE_DATABASE`,
+  `SYNAPSE_TABLE`. See `values.example.yaml`.
 
 ## Files
 
-- `synapse_dns_tcp_test.py` — DNS + TCP 1433 from the pod
-- `synapse_umi_login_test.py` — UMI token + SQL login probe
-- `synapse_aks_diagnostic_app.py` — Streamlit diagnostic: pod IP, DNS,
-  TCP, token claims, ODBC login (cert on/off), TDS prelogin, master login
-- `synapse_top5_reader_app.py` — TOP 5 reader, UMI only, no UI login
-- `entra_auth.py` — Entra OIDC login, group check, name, logout
-- `synapse_reader_app.py` — combined app: Entra login + UMI TOP 5 read
-- `requirements.txt` — Python packages
+- `app.py` — native Entra login + group check + name/logout + UMI TOP 5
+- `entrypoint.sh` — generates secrets.toml from env, starts Streamlit
+- `Dockerfile` — Python + ODBC Driver 18 + Streamlit on 8501
+- `requirements.txt` — `streamlit[auth]`, pyodbc, azure-identity
+- `values.example.yaml` — env + egress fragments
+- `diagnostic/` — DNS/TCP, UMI login, diagnostic, TOP5-only apps
+- `entra_auth.py` — deprecated custom flow, do not use

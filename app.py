@@ -1,16 +1,23 @@
-"""Streamlit Synapse reader: Entra group login + UMI Synapse access.
+"""Streamlit Synapse reader: Entra login (native st.login) + UMI Synapse.
 
 Two separate identities:
-    - Employee signs in through Entra ID OIDC (entra_auth.require_login);
-      only approved group members reach the data.
+    - Employee signs in through Entra ID OIDC using Streamlit native
+      st.login(); the registered redirect URI ends in /oauth2callback,
+      which Streamlit's own handler processes. Enterprise application
+      assignment (approved group) gates who can sign in at all; when the
+      ID token carries a groups claim, ALLOWED_GROUP_IDS is also enforced
+      here.
     - Synapse query runs as the pod UMI through DefaultAzureCredential.
 
-Environment variables: see entra_auth.py for OIDC_*/APP_URL/
-ALLOWED_GROUP_IDS, plus:
+Auth config (.streamlit/secrets.toml) is generated at container startup
+by entrypoint.sh from environment variables; never commit it.
 
-    SYNAPSE_SERVER=<workspace>.sql.azuresynapse.net
-    SYNAPSE_DATABASE=<dedicated-sql-pool-name>
-    SYNAPSE_TABLE=<schema>.<table>
+Environment variables:
+    OIDC_TENANT_ID, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET,
+    OIDC_REDIRECT_URI=https://<app-host>/oauth2callback,
+    COOKIE_SECRET (long random, same across replicas),
+    ALLOWED_GROUP_IDS=<group-object-id>,<group-object-id> (optional),
+    SYNAPSE_SERVER, SYNAPSE_DATABASE, SYNAPSE_TABLE
 """
 
 import os
@@ -20,8 +27,6 @@ import pyodbc
 import streamlit as st
 from azure.identity import DefaultAzureCredential
 
-from entra_auth import logout_button, require_login
-
 SERVER = os.environ["SYNAPSE_SERVER"]
 DATABASE = os.environ["SYNAPSE_DATABASE"]
 TABLE = os.environ["SYNAPSE_TABLE"]
@@ -29,9 +34,25 @@ SQL_COPT_SS_ACCESS_TOKEN = 1256
 
 st.set_page_config(page_title="Synapse Reader", layout="wide")
 
-user = require_login()
-st.sidebar.write(f"Welcome, {user['name']}")
-logout_button()
+if not st.user.is_logged_in:
+    st.title("Sign in required")
+    st.write("Sign in with your employee account to continue.")
+    st.button("Sign in with Microsoft", on_click=st.login)
+    st.stop()
+
+allowed = {
+    g.strip()
+    for g in os.environ.get("ALLOWED_GROUP_IDS", "").split(",")
+    if g.strip()
+}
+groups = st.user.get("groups") or []
+if allowed and groups and not (allowed & set(groups)):
+    st.error("Access denied: your account is not in an approved group.")
+    st.button("Sign out", on_click=st.logout)
+    st.stop()
+
+st.sidebar.write(f"Welcome, {st.user.name}")
+st.sidebar.button("Sign out", on_click=st.logout)
 
 st.title("Synapse Reader")
 st.caption(f"Reads TOP 5 rows from {TABLE}")
