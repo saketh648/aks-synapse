@@ -14,6 +14,10 @@ env:
   - name: OIDC_REDIRECT_URI
     value: https://<app-host>/
     value: https://<vault>.vault.azure.net/
+  - name: KEY_VAULT_URL
+    value: https://<vault>.vault.azure.net/
+  - name: OIDC_CLIENT_SECRET_NAME
+    value: <akv-secret-name>
   - name: APP_URL
     value: https://<app-host>
   - name: ALLOWED_GROUP_IDS
@@ -31,6 +35,11 @@ egressRules:
   exists: true
   hosts:
     - name: login.microsoftonline.com
+      port: 443
+      protocol: https
+      resolution: NONE
+      mTLS: false
+    - name: <vault>.vault.azure.net
       port: 443
       protocol: https
       resolution: NONE
