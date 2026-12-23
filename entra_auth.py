@@ -8,7 +8,9 @@ never in git or values files):
 
     OIDC_TENANT_ID=<tenant-id>
     OIDC_CLIENT_ID=<app-registration-client-id>
-    OIDC_CLIENT_SECRET=<secret>
+    OIDC_CLIENT_SECRET=<secret>  (fallback only)
+    KEY_VAULT_URL=https://<vault>.vault.azure.net/  (preferred)
+    OIDC_CLIENT_SECRET_NAME=<akv-secret-name>
     OIDC_REDIRECT_URI=https://<app-host>/
     APP_URL=https://<app-host>
     ALLOWED_GROUP_IDS=<group-object-id>,<group-object-id>
@@ -44,7 +46,25 @@ from jwt import PyJWKClient
 
 TENANT_ID = os.environ["OIDC_TENANT_ID"]
 CLIENT_ID = os.environ["OIDC_CLIENT_ID"]
-CLIENT_SECRET = os.environ["OIDC_CLIENT_SECRET"]
+def _load_client_secret() -> str:
+    """Prefer AKV via pod UMI (Key Vault Secrets User); env fallback."""
+    vault_url = os.environ.get("KEY_VAULT_URL", "").strip()
+    secret_name = os.environ.get("OIDC_CLIENT_SECRET_NAME", "").strip()
+    if vault_url and secret_name:
+        from azure.identity import DefaultAzureCredential
+        from azure.keyvault.secrets import SecretClient
+
+        client = SecretClient(
+            vault_url=vault_url,
+            credential=DefaultAzureCredential(
+                exclude_interactive_browser_credential=True
+            ),
+        )
+        return client.get_secret(secret_name).value
+    return os.environ["OIDC_CLIENT_SECRET"]
+
+
+CLIENT_SECRET = _load_client_secret()
 REDIRECT_URI = os.environ["OIDC_REDIRECT_URI"]
 APP_URL = os.environ["APP_URL"].rstrip("/")
 ALLOWED_GROUP_IDS = {
@@ -152,8 +172,18 @@ def require_login() -> dict:
             st.link_button("Try again", _login_url())
             st.stop()
 
-        groups = set(claims.get("groups", []))
-        if ALLOWED_GROUP_IDS and not (groups & ALLOWED_GROUP_IDS):
+        # Enterprise-application assignment already gates sign-in itself
+        # (non-members get AADSTS50105). Enforce ALLOWED_GROUP_IDS only
+        # when the ID token actually carries a groups claim: if Token
+        # configuration has no groups claim, or the user is in >200
+        # groups (overage), the claim is absent and enforcing it would
+        # wrongly deny approved users.
+        groups = set(claims.get("groups") or [])
+        if (
+            ALLOWED_GROUP_IDS
+            and "groups" in claims
+            and not (groups & ALLOWED_GROUP_IDS)
+        ):
             st.error(
                 "Access denied. Your account is not in an approved group "
                 "for this application."
@@ -179,7 +209,14 @@ def require_login() -> dict:
 def logout_button() -> None:
     if st.sidebar.button("Sign out"):
         st.session_state.pop("user", None)
-        logout = f"{LOGOUT_URL}?{urlencode({'post_logout_redirect_uri': APP_URL})}"
+        # Entra only honours post_logout_redirect_uri when it exactly
+        # matches a registered redirect URI. REDIRECT_URI (app root with
+        # trailing slash) is registered; APP_URL without the slash is
+        # not, so logout would strand the user on Entra's signed-out page.
+        logout = (
+            f"{LOGOUT_URL}?"
+            f"{urlencode({'post_logout_redirect_uri': REDIRECT_URI})}"
+        )
         st.markdown(
             f'<meta http-equiv="refresh" content="0; url={logout}">',
             unsafe_allow_html=True,

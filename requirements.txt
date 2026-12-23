@@ -3,3 +3,4 @@ pyodbc
 azure-identity
 requests
 PyJWT[crypto]
+azure-keyvault-secrets

@@ -152,49 +152,60 @@ NetworkPolicy is enabled; the platform must support TCP egress or allow
 NetworkPolicy egress to the private endpoint IP `/32` on port 1433 plus
 the exclusion.
 
-## Entra ID login for the Streamlit UI (native st.login)
+## Entra ID login for the Streamlit UI (custom OIDC, read-only rootfs)
 
-`app.py` uses Streamlit native `st.login()` with the existing Entra app
-registration. The registered redirect URI ends in `/oauth2callback`,
-which Streamlit's own handler processes: it exchanges the code, sets the
-identity cookie, and redirects to the homepage logged in. Do NOT use a
-custom OIDC module reading `?code=` in the app page with this redirect
-URI — Streamlit intercepts `/oauth2callback` first and drops the code,
-so the custom flow loops back to the sign-in screen.
+`app.py` uses `entra_auth.py` (custom authorization-code flow) because the
+pod runs `readOnlyRootFilesystem: true` with no writable volume: native
+`st.login()` needs to write `.streamlit/secrets.toml` at startup, and
+there is nowhere writable to put it. The custom flow writes no files.
 
+- Entra returns the code to the app root: registered Web redirect URI
+  `https://<app-host>/` (trailing slash), and `OIDC_REDIRECT_URI` must
+  match it exactly. Do NOT use `/oauth2callback` for this flow:
+  Streamlit reserves that path for native `st.login` and drops `?code=`,
+  so login loops. (Keep the `/oauth2callback` registration too; it is
+  harmless and needed if native login is ever adopted.)
 - Only approved group members reach data: Enterprise applications ->
   Users and groups assignment gates sign-in itself (non-members get
   AADSTS50105). When the ID token carries a `groups` claim,
-  `ALLOWED_GROUP_IDS` (group object IDs) is also enforced in `app.py`.
-- Employee name from `st.user.name`; sign out via `st.logout()`.
+  `ALLOWED_GROUP_IDS` (group object IDs) is also enforced. If the claim
+  is absent (not configured, or >200-group overage), assignment gating
+  alone applies rather than wrongly denying approved users.
+- Employee name in sidebar; sign out redirects through Entra logout
+  with `post_logout_redirect_uri` = the registered root redirect URI
+  (Entra only honours an exact registered match).
 - Synapse query still runs as pod UMI; employee identity never queries
   Synapse directly.
+- Login state is per Streamlit session (no cookie): a browser refresh
+  shows Sign in again, but Entra SSO usually returns silently.
 
-App registration (no change needed):
+App registration:
 - Application URL `https://<app-host>`
-- Web redirect URI exactly `https://<app-host>/oauth2callback`
-- Groups claim: prefer **Groups assigned to the application**. With
-  All/Security groups, users in >200 groups get no `groups` claim
-  (overage); assignment gating still applies either way.
+- Web redirect URIs: `https://<app-host>/` and
+  `https://<app-host>/oauth2callback`
+- Groups claim (optional, for the extra check): prefer **Groups
+  assigned to the application**
 - Client secret in Kubernetes secret / Key Vault CSI, never git/values
+  (rotate after any test paste into values)
 - Egress allowlist includes `login.microsoftonline.com:443` https
+  (token exchange + JWKS from the pod)
 
 Deployment:
-- `requirements.txt` uses `streamlit[auth]`
-- `entrypoint.sh` generates `.streamlit/secrets.toml` at startup from
-  env vars; never commit secrets.toml
+- `requirements.txt`: `streamlit`, `pyodbc`, `azure-identity`,
+  `requests`, `PyJWT[crypto]` (no `streamlit[auth]`, no entrypoint)
+- Dockerfile CMD: `python -m streamlit run <app-file> ...` directly
 - Env: `OIDC_TENANT_ID`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
-  `OIDC_REDIRECT_URI=https://<app-host>/oauth2callback`,
-  `COOKIE_SECRET` (long random, identical across replicas),
+  `OIDC_REDIRECT_URI=https://<app-host>/`, `APP_URL=https://<app-host>`,
   `ALLOWED_GROUP_IDS`, `SYNAPSE_SERVER`, `SYNAPSE_DATABASE`,
-  `SYNAPSE_TABLE`. See `values.example.yaml`.
+  `SYNAPSE_TABLE`. No `COOKIE_SECRET`. See `values.example.yaml`.
 
 ## Files
 
-- `app.py` — native Entra login + group check + name/logout + UMI TOP 5
-- `entrypoint.sh` — generates secrets.toml from env, starts Streamlit
+- `app.py` — Entra login gate + name/logout + UMI TOP 5
+- `entra_auth.py` — custom OIDC login module (root redirect)
 - `Dockerfile` — Python + ODBC Driver 18 + Streamlit on 8501
-- `requirements.txt` — `streamlit[auth]`, pyodbc, azure-identity
+- `requirements.txt` — streamlit, pyodbc, azure-identity, requests,
+  PyJWT[crypto]
 - `values.example.yaml` — env + egress fragments
 - `diagnostic/` — DNS/TCP, UMI login, diagnostic, TOP5-only apps
-- `entra_auth.py` — deprecated custom flow, do not use
+- `entrypoint.sh` — native-login variant only; not used by current app
