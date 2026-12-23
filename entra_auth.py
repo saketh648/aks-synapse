@@ -168,10 +168,6 @@ def require_login() -> dict:
                 "Access denied. Your account is not in an approved group "
                 "for this application."
             )
-            # TEMP DEBUG: remove after group-claim mismatch is diagnosed.
-            st.write("Token groups:", sorted(groups))
-            st.write("Allowed:", sorted(ALLOWED_GROUP_IDS))
-            st.write("User:", claims.get("preferred_username"))
             st.stop()
 
         st.session_state["user"] = {
