@@ -8,9 +8,7 @@ never in git or values files):
 
     OIDC_TENANT_ID=<tenant-id>
     OIDC_CLIENT_ID=<app-registration-client-id>
-    OIDC_CLIENT_SECRET=<secret>  (fallback only)
-    KEY_VAULT_URL=https://<vault>.vault.azure.net/  (preferred)
-    OIDC_CLIENT_SECRET_NAME=<akv-secret-name>
+    OIDC_CLIENT_SECRET=<secret>
     OIDC_REDIRECT_URI=https://<app-host>/
     APP_URL=https://<app-host>
     ALLOWED_GROUP_IDS=<group-object-id>,<group-object-id>
@@ -46,25 +44,7 @@ from jwt import PyJWKClient
 
 TENANT_ID = os.environ["OIDC_TENANT_ID"]
 CLIENT_ID = os.environ["OIDC_CLIENT_ID"]
-def _load_client_secret() -> str:
-    """Prefer AKV via pod UMI (Key Vault Secrets User); env fallback."""
-    vault_url = os.environ.get("KEY_VAULT_URL", "").strip()
-    secret_name = os.environ.get("OIDC_CLIENT_SECRET_NAME", "").strip()
-    if vault_url and secret_name:
-        from azure.identity import DefaultAzureCredential
-        from azure.keyvault.secrets import SecretClient
-
-        client = SecretClient(
-            vault_url=vault_url,
-            credential=DefaultAzureCredential(
-                exclude_interactive_browser_credential=True
-            ),
-        )
-        return client.get_secret(secret_name).value
-    return os.environ["OIDC_CLIENT_SECRET"]
-
-
-CLIENT_SECRET = _load_client_secret()
+CLIENT_SECRET = os.environ["OIDC_CLIENT_SECRET"]
 REDIRECT_URI = os.environ["OIDC_REDIRECT_URI"]
 APP_URL = os.environ["APP_URL"].rstrip("/")
 ALLOWED_GROUP_IDS = {
